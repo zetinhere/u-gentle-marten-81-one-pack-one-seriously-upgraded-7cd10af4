@@ -167,14 +167,19 @@ def main() -> int:
     ranked.sort(key=lambda item: (-item[0], len(item[1]["text"])))
     best_score, best = ranked[0]
 
-    out_dir = os.environ.get("MAKEFUN_OUTPUT", "/output")
+    # The grader sets MAKEFUN_OUTPUT_DIR; older runs used MAKEFUN_OUTPUT.
+    # Never chmod the output directory itself: the grader runs this program
+    # as uid 65534 while /output is owned by root, so chmod on the directory
+    # raises EPERM and the run exits 1. The file itself is chmodded below,
+    # which is safe because the program owns it.
+    out_dir = os.environ.get(
+        "MAKEFUN_OUTPUT_DIR", os.environ.get("MAKEFUN_OUTPUT", "/output")
+    )
     os.makedirs(out_dir, exist_ok=True)
     out_path = os.path.join(out_dir, "entry.txt")
     with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(best["text"])
     os.chmod(out_path, 0o644)
-    if os.path.isdir(out_dir):
-        os.chmod(out_dir, 0o755)
 
     # Self-check: re-read what was written and hold it to the gate.
     with open(out_path, "r", encoding="utf-8") as fh:
@@ -182,6 +187,10 @@ def main() -> int:
     assert written == best["text"], "entry.txt does not match the winner"
     ok, reason = passes_gate(written)
     assert ok, f"written entry fails the gate: {reason}"
+    # The grader collects outputs as another user, so the written file must
+    # be world-readable; the chmod above sets 0644, confirm it stuck.
+    mode = os.stat(out_path).st_mode & 0o777
+    assert mode == 0o644, f"entry.txt mode {oct(mode)} is not 0644"
 
     report = {
         "winner": best["name"],
